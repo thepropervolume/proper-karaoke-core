@@ -26,6 +26,12 @@ The updater reads the fixed product, operating-system and architecture feed at `
 
 `notify` checks for updates and returns a release for review. `download` and `install` both stage a verified package. `off` skips automatic checks while allowing an explicit `check({ manual: true })`. `download(update)` can stage a release on request. `prepareInstall(update)` rechecks the cached bytes just before the app hands the package to the OS. The caller controls prompts and when an install can begin. On Linux, `applyAppImageUpdate(update, currentAppImage)` replaces the exact running AppImage with a verified sibling file without restarting the app.
 
+## Shell completion
+
+Use `@thepropervolume/karaoke-core/shell-completion` from the CLI. Call `resolveCompletionShell(shell)` with an explicit shell or no argument to detect the invoking shell. `renderShellCompletion(shell, { commandName, aliases })` returns a Bash, Zsh, fish, or PowerShell script suitable for standard output. For a separate, explicit install command, call `installShellCompletion` with the same arguments. It updates a managed completion block in the current user's startup files and reports their paths. Re-running it with the same settings leaves those files unchanged.
+
+The adapters ask their own CLI for offline candidates with `__complete <prior words> @cursor=<partial word>`. Output one candidate per line, or return `@file` or `@directory` to use shell-native path completion. Append `=<option>=` to the directive for values written as `--option=value`. The command grammar and candidate selection stay in the application.
+
 ## Building and releasing
 
 Run npm ci and npm test. npm pack builds the distributable with runtime files, TypeScript declarations, corresponding source, and license notices. Release by tagging a commit on main with the package version, such as v0.1.1. The workflow runs the tests and creates a GitHub release with the npm tarball and its SHA-256 checksum.
