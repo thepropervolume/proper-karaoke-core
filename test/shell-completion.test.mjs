@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { completionShells, installShellCompletion, renderShellCompletion, resolveCompletionShell } from '../dist/shell-completion.cjs';
+import { completionShells, installShellCompletion, loadedShellCompletion, renderShellCompletion, resolveCompletionShell, shellCompletionScriptState } from '../dist/shell-completion.cjs';
 
 const command = { commandName: 'kara-cli', aliases: ['kara-old', 'kara-old'] };
 
@@ -34,6 +34,24 @@ test('the renderer uses the common protocol and supports the preferred executabl
     assert.doesNotMatch(script, /(?:karabooth|karastudio|_TPV_)/);
   }
   assert.throws(() => renderShellCompletion('bash', { commandName: 'kara;echo invalid' }), /command name/i);
+});
+
+test('completion freshness distinguishes current, older and unrelated adapters', () => {
+  for (const shell of completionShells) {
+    const script = renderShellCompletion(shell, command);
+    const stamp = /'(v1:[a-z]+:[a-f0-9]{64})'\n$/.exec(script)?.[1];
+    assert.ok(stamp);
+    const env = { TPV_COMPLETION_KARA_CLI: stamp };
+    assert.deepEqual(loadedShellCompletion(command, env), { shell, stale: false });
+    assert.deepEqual(loadedShellCompletion({ ...command, aliases: ['new-alias'] }, env), { shell, stale: true });
+    assert.equal(loadedShellCompletion(command, { TPV_COMPLETION_KARA_CLI: 'arbitrary value' }), undefined);
+    assert.equal(shellCompletionScriptState(shell, command, script), 'current');
+    assert.equal(shellCompletionScriptState(shell, command, '\uFEFF' + script.replaceAll('\n', '\r\n')), 'current');
+    assert.equal(shellCompletionScriptState(shell, command, script.replace(/[^\n]+\n$/, '')), 'stale');
+    assert.equal(shellCompletionScriptState(shell, { ...command, aliases: ['new-alias'] }, script), 'stale');
+    assert.equal(shellCompletionScriptState(shell, command, script + '# Custom edit\n'), 'unknown');
+  }
+  assert.equal(loadedShellCompletion(command, {}), undefined);
 });
 
 test('bash registers both login and interactive shells while leaving POSIX profile syntax intact', async t => {
