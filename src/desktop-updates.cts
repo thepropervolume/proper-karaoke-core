@@ -18,6 +18,40 @@ export type DesktopUpdate = Readonly<{ product: UpdateProduct; version: string; 
 export type PreparedUpdate = { path: string; update: DesktopUpdate };
 export type UpdateCheckResult = { status: 'disabled' | 'current' } | { status: 'available'; update: DesktopUpdate } | { status: 'downloaded' } & PreparedUpdate;
 
+type UpgradeHooks = {
+  ensureClosed: () => Promise<void>;
+  launchInstaller: (prepared: PreparedUpdate) => Promise<'installed' | 'install-requested'>;
+  appImage?: string;
+  signal?: AbortSignal;
+  checking?: () => void;
+  downloading?: (update: DesktopUpdate) => void;
+};
+
+/** Explicit bundled CLI upgrade. The application owns runtime detection and its system installer. */
+export async function runDesktopUpgrade(updater: ReturnType<typeof createDesktopUpdater>, hooks: UpgradeHooks):
+  Promise<{ status: 'current' | 'disabled' } | { status: 'installed' | 'install-requested'; installer: string; update: DesktopUpdate }> {
+  const { signal } = hooks;
+  checkCancelled(signal);
+  await hooks.ensureClosed();
+  hooks.checking?.();
+  const checked = await updater.check({ manual: true, signal });
+  if (!('update' in checked)) return checked;
+  const { update } = checked;
+  hooks.downloading?.(update);
+  const downloaded = checked.status === 'downloaded' ? checked : await updater.download(update, { signal });
+  if (update.artifact.kind === 'appimage') {
+    if (!hooks.appImage) throw new DesktopUpdateError('installation');
+    await hooks.ensureClosed();
+    await updater.applyAppImageUpdate(update, hooks.appImage, { signal });
+    return { status: 'installed', installer: downloaded.path, update };
+  }
+  const prepared = await updater.prepareInstall(update, { signal });
+  await hooks.ensureClosed();
+  checkCancelled(signal);
+  const status = await hooks.launchInstaller(prepared);
+  return { status, installer: prepared.path, update };
+}
+
 type TransferOptions = { signal?: AbortSignal };
 type CheckOptions = TransferOptions & { manual?: boolean };
 export type DesktopUpdaterOptions = {
