@@ -54,6 +54,40 @@ test('completion freshness distinguishes current, older and unrelated adapters',
   assert.equal(loadedShellCompletion(command, {}), undefined);
 });
 
+test('completion freshness recognizes actual managed installations for every shell', async t => {
+  const begin = '# >>> kara-cli completion >>>';
+  const end = '# <<< kara-cli completion <<<';
+  const nextCommand = { ...command, aliases: ['new-alias'] };
+  for (const shell of completionShells) {
+    const home = await temporary(t);
+    const installed = await installShellCompletion(shell, { ...command, home, env: {}, profilePath: join(home, 'profile.ps1') });
+    const script = await readFile(installed.path, 'utf8');
+    assert.match(script, /^# >>> kara-cli completion >>>\n/);
+    assert.equal(shellCompletionScriptState(shell, command, script), 'current');
+    assert.equal(shellCompletionScriptState(shell, nextCommand, script), 'stale');
+
+    const shared = '# Other settings\n' + script + '# Extra setup\n';
+    assert.equal(shellCompletionScriptState(shell, command, '\uFEFF' + shared.replaceAll('\n', '\r\n')), 'current');
+    assert.equal(shellCompletionScriptState(shell, nextCommand, shared), 'stale');
+
+    const stamp = renderShellCompletion(shell, command).trimEnd().split('\n').at(-1);
+    const previous = shared.replace(stamp + '\n', '');
+    assert.equal(shellCompletionScriptState(shell, command, previous), 'stale');
+
+    const reversed = [end, renderShellCompletion(shell, command).trimEnd(), begin, ''].join('\n');
+    for (const unknown of [script + script, script.replace(begin, ''), script.replace(end, ''), reversed,
+      script.replace(begin, '# >>> other-cli completion >>>').replace(end, '# <<< other-cli completion <<<'),
+      script.replace(end, '# Custom edit\n' + end)]) {
+      assert.equal(shellCompletionScriptState(shell, command, unknown), 'unknown');
+    }
+    if (shell === 'bash') {
+      for (const path of installed.paths.slice(1)) {
+        assert.equal(shellCompletionScriptState(shell, command, await readFile(path, 'utf8')), 'unknown');
+      }
+    }
+  }
+});
+
 test('bash registers both login and interactive shells while leaving POSIX profile syntax intact', async t => {
   const home = await temporary(t);
   const login = join(home, '.profile');
@@ -97,6 +131,7 @@ test('powershell keeps an existing UTF-16 BOM, line endings, and unrelated profi
   const installed = await readFile(profilePath);
   assert.deepEqual(installed.subarray(0, original.length), original);
   assert.match(installed.toString('utf16le'), /Register-ArgumentCompleter[\s\S]+\r\n# <<< kara-cli completion <<</);
+  assert.equal(shellCompletionScriptState('powershell', command, installed.toString('utf16le')), 'current');
   assert.equal((await installShellCompletion('powershell', options)).changed, false);
   await writeFile(profilePath, Buffer.from('\ufeff', 'utf16le'));
   assert.equal((await installShellCompletion('powershell', options)).changed, true);

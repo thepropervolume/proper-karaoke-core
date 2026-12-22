@@ -4,7 +4,7 @@ Karaoke Core is the shared TypeScript package for The Proper Volume Karaoke Boot
 
 Run `npm ci` and `npm pack` from a Core checkout to build the npm tarball. Published tarballs and checksums are also available from [GitHub Releases](https://github.com/thepropervolume/proper-karaoke-core/releases). The package works in a browser renderer or under Node 22 and newer.
 
-    npm install --save-exact ./vendor/thepropervolume-karaoke-core-0.1.4.tgz
+    npm install --save-exact ./vendor/thepropervolume-karaoke-core-0.1.5.tgz
 
 Import the shared API from the package root:
 
@@ -34,7 +34,7 @@ Use `@thepropervolume/karaoke-core/shell-completion` from the CLI. Call `resolve
 
 The adapters ask their own CLI for offline candidates with `__complete <prior words> @cursor=<partial word>`. Output one candidate per line, or return `@file` or `@directory` to use shell-native path completion. Append `=<option>=` to the directive for values written as `--option=value`. The command grammar and candidate selection stay in the application.
 
-Generated scripts export their shell and fingerprint when loaded. On an explicit help request, `loadedShellCompletion(command, env)` lets the CLI suggest reloading an older script. It launches no process and reads no profile. A CLI with its own standard install paths can pass their bounded file contents to `shellCompletionScriptState` to identify a previous recognizable generated script before it is loaded. Existing application command changes are completed through the running CLI's offline candidate protocol. An older export with no fingerprint in an unknown location cannot be identified from the CLI.
+Generated scripts export their shell and fingerprint when loaded. On an explicit help request, `loadedShellCompletion(command, env)` lets the CLI suggest reloading an older script. It launches no process and reads no profile. A CLI with its own standard install paths can pass their bounded, decoded file contents to `shellCompletionScriptState` to identify a previous recognizable generated script before it is loaded. This includes a single managed completion block surrounded by other profile settings. A Bash startup file containing only the loader reports an unknown state. Existing application command changes are completed through the running CLI's offline candidate protocol. An older export with no fingerprint in an unknown location cannot be identified from the CLI.
 
 ## Building and releasing
 

@@ -68,10 +68,26 @@ export function loadedShellCompletion(command: CompletionCommand, env: NodeJS.Pr
   return { shell, stale: value !== completionStamp(shell, completionBody(shell, command)) };
 }
 
+function managedCompletionBlock(lines: readonly string[], command: string) {
+  const begin = '# >>> ' + command + ' completion >>>';
+  const end = '# <<< ' + command + ' completion <<<';
+  const starts = lines.flatMap((line, index) => line === begin ? [index] : []);
+  const ends = lines.flatMap((line, index) => line === end ? [index] : []);
+  if (starts.length !== ends.length || starts.length > 1 || (starts.length === 1 && starts[0] >= ends[0])) {
+    return { begin, end, range: null };
+  }
+  const range = starts.length === 1 ? [starts[0], ends[0]] as const : undefined;
+  return { begin, end, range };
+}
+
 /** Identify a previous generated file without treating custom shell code as managed. */
 export function shellCompletionScriptState(shell: CompletionShell, command: CompletionCommand, source: string): 'current' | 'stale' | 'unknown' {
-  const script = source.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
   const currentBody = completionBody(shell, command);
+  const normalized = source.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
+  const lines = normalized.split('\n');
+  const { range } = managedCompletionBlock(lines, command.commandName);
+  if (range === null) return 'unknown';
+  const script = range ? lines.slice(range[0] + 1, range[1]).join('\n') + '\n' : normalized;
   if (script === currentBody) return 'stale'; // The previous generator had no marker.
   const end = script.trimEnd();
   const lineStart = end.lastIndexOf('\n') + 1;
@@ -375,16 +391,12 @@ async function managedProfileChange(path: string, command: string, script: strin
   const bomLength = utf16 ? 2 : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   const contents = bytes.subarray(bomLength).toString(encoding);
   const eol = contents.includes('\r\n') ? '\r\n' : '\n';
-  const begin = '# >>> ' + command + ' completion >>>';
-  const end = '# <<< ' + command + ' completion <<<';
-  const lines = contents.split(/\r?\n/);
-  const starts = lines.flatMap((line, index) => line === begin ? [index] : []);
-  const ends = lines.flatMap((line, index) => line === end ? [index] : []);
-  if (starts.length !== ends.length || starts.length > 1 || starts[0] >= ends[0]) {
+  const { begin, end, range } = managedCompletionBlock(contents.split(/\r?\n/), command);
+  if (range === null) {
     throw new Error('The completion block in ' + path + ' is incomplete or duplicated. Review it before reinstalling.');
   }
   const block = [begin, ...script.trimEnd().split('\n'), end].join(eol);
-  const marker = starts.length ? new RegExp('^' + begin + '\\r?$[\\s\\S]*?^' + end + '\\r?$', 'm') : undefined;
+  const marker = range ? new RegExp('^' + begin + '\\r?$[\\s\\S]*?^' + end + '\\r?$', 'm') : undefined;
   const next = marker ? contents.replace(marker, match => block + (match.endsWith('\r') ? '\r' : ''))
     : contents + (contents && !contents.endsWith('\n') ? eol : '') + block + eol;
   if (next === contents) return undefined;
