@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDesktopUpdater, DesktopUpdateError, TPV_DESKTOP_UPDATE_PUBLIC_KEY } from '../dist/desktop-updates.cjs';
+import { createDesktopUpdater, DesktopUpdateError, runDesktopUpgrade, TPV_DESKTOP_UPDATE_PUBLIC_KEY } from '../dist/desktop-updates.cjs';
 
 const keys = generateKeyPairSync('ed25519');
 const publicKey = keys.publicKey.export({ format: 'pem', type: 'spki' });
@@ -33,6 +33,34 @@ async function fixture(t, override = {}) {
 }
 
 const updateError = code => error => error instanceof DesktopUpdateError && error.code === code;
+
+test('bundled CLI upgrade checks before acquisition and before verified installer handoff', async t => {
+  const { updater, calls } = await fixture(t);
+  const stages = [];
+  const result = await runDesktopUpgrade(updater, {
+    ensureClosed: async () => stages.push('closed at ' + calls.length),
+    checking: () => stages.push('check'),
+    downloading: () => stages.push('download'),
+    launchInstaller: async ({ path, update }) => {
+      assert.deepEqual(await readFile(path), release);
+      assert.equal(update.version, manifest.version);
+      stages.push('launch');
+      return 'install-requested';
+    },
+  });
+  assert.equal(result.status, 'install-requested');
+  assert.deepEqual(stages, ['closed at 0', 'check', 'download', 'closed at 2', 'launch']);
+});
+
+test('bundled CLI upgrade cannot hand off when the desktop becomes busy while downloading', async t => {
+  const { updater, calls } = await fixture(t);
+  const busy = new Error('desktop busy');
+  await assert.rejects(runDesktopUpgrade(updater, {
+    ensureClosed: async () => { if (calls.length) throw busy; },
+    launchInstaller: async () => assert.fail('unexpected installer handoff'),
+  }), error => error === busy);
+  assert.equal(calls.length, 2);
+});
 
 test('only fixed product/platform HTTPS paths are used and notify mode never downloads', async t => {
   assert.match(TPV_DESKTOP_UPDATE_PUBLIC_KEY, /^-----BEGIN PUBLIC KEY-----/);
